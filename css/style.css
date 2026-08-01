@@ -1,44 +1,356 @@
-*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-html,body{height:100%;overflow:hidden;touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none}
-body{font-family:-apple-system,system-ui,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#0f0f1a;color:#eee;display:flex;justify-content:center;align-items:center}
-#app{width:100%;max-width:480px;height:100dvh;display:flex;flex-direction:column;padding:8px;gap:8px}
+/* Sound Buttons — visual design notes
+ *
+ * Bright and light rather than the dark studio look: this is a toy, not a tool.
+ * There is deliberately no text on the buttons — the audience can't read yet, so
+ * meaning is carried by icon, colour, size, and motion. Names are exposed to
+ * screen readers via aria-label instead.
+ *
+ * Touch targets are sized for preschool motor control: buttons fill the screen,
+ * and the smallest interactive element (the grown-up chips) is 56px.
+ */
 
-/* Transport */
-#transport{display:flex;align-items:center;gap:10px;padding:6px 4px;flex-shrink:0}
-.tr-btn{background:#2a2a3e;border:none;color:#ccc;width:44px;height:44px;border-radius:12px;font-size:20px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .15s;flex-shrink:0}
-.tr-btn:active{transform:scale(.92)}
-#playBtn.active{background:#00b4d8;color:#fff}
-#recBtn.active{background:#e63946;color:#fff;animation:pulse .6s infinite}
-@keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(230,57,70,.5)}50%{box-shadow:0 0 0 8px rgba(230,57,70,0)}}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
-#bpmWrap{flex:1;display:flex;align-items:center;gap:8px}
-#bpmSlider{flex:1;-webkit-appearance:none;appearance:none;height:4px;border-radius:2px;background:#3a3a5e;outline:none}
-#bpmSlider::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:20px;height:20px;border-radius:50%;background:#00b4d8;cursor:pointer;border:2px solid #0f0f1a}
-#bpmSlider::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:#00b4d8;cursor:pointer;border:2px solid #0f0f1a}
-#bpmDisplay{font-size:14px;font-weight:600;color:#aaa;min-width:32px;text-align:center;font-variant-numeric:tabular-nums}
+html, body {
+  height: 100%;
+  overflow: hidden;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
 
-/* Pad Grid */
-#padGrid{flex:1;display:grid;grid-template-columns:repeat(3,1fr);gap:10px;align-content:center;padding:4px}
-.pad{border:none;border-radius:16px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;font-weight:700;font-size:18px;color:#fff;position:relative;transition:transform .08s,filter .1s,background .2s;aspect-ratio:1;touch-action:manipulation}
-.pad:active{transform:scale(.93)}
-.pad .label{pointer-events:none;text-shadow:0 1px 4px rgba(0,0,0,.5)}
-.pad .dur{font-size:11px;font-weight:400;opacity:.7;margin-top:2px;pointer-events:none;font-variant-numeric:tabular-nums}
-.pad .led{position:absolute;top:6px;right:6px;width:8px;height:8px;border-radius:50%;background:transparent;transition:background .15s}
-.pad.playing .led{background:#fff;box-shadow:0 0 12px #fff}
+body {
+  font-family: -apple-system, system-ui, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: linear-gradient(160deg, #fff6e5 0%, #ffe9f2 55%, #e8f4ff 100%);
+  color: #2b2135;
+  display: flex;
+  justify-content: center;
+}
 
-/* Pad states */
-.pad.empty{background:#2a2a3e;color:#666}
-.pad.recorded{color:#fff}
-.pad.recording{background:#e63946 !important;color:#fff;animation:recPulse .8s infinite}
-@keyframes recPulse{0%,100%{box-shadow:inset 0 0 0 0 rgba(255,255,255,.3)}50%{box-shadow:inset 0 0 30px 0 rgba(255,255,255,.15)}}
-.pad.recording .led{background:#fff;box-shadow:0 0 12px #fff}
-.pad.recording .label{animation:blink .5s infinite}
-@keyframes blink{0%,100%{opacity:1}50%{opacity:.4}}
+#app {
+  width: 100%;
+  max-width: 560px;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  padding: 14px 14px calc(10px + env(safe-area-inset-bottom));
+  gap: 12px;
+}
 
-/* Controls */
-#controls{flex-shrink:0;display:flex;align-items:center;gap:16px;padding:6px 4px}
-.toggle{display:flex;align-items:center;gap:6px;font-size:13px;color:#888;cursor:pointer}
-.toggle input[type=checkbox]{width:16px;height:16px;accent-color:#00b4d8;cursor:pointer}
-#statusText{font-size:12px;color:#555;margin-left:auto}
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
 
-#helpBar{flex-shrink:0;text-align:center;font-size:11px;color:#555;padding:4px}
+/* ─── Buttons ─── */
+
+#padGrid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+}
+#padGrid[data-count="4"] { grid-template-rows: repeat(2, 1fr); }
+#padGrid[data-count="6"] { grid-template-rows: repeat(3, 1fr); }
+
+.pad {
+  position: relative;
+  border: none;
+  border-radius: 28px;
+  background: var(--pad-color);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  box-shadow:
+    0 8px 0 rgba(0, 0, 0, .18),
+    0 12px 26px rgba(0, 0, 0, .18),
+    inset 0 3px 0 rgba(255, 255, 255, .45);
+  transition: transform .09s ease, box-shadow .09s ease, filter .15s ease;
+}
+
+.pad .icon {
+  font-size: clamp(56px, 22vmin, 130px);
+  line-height: 1;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .28));
+  transition: transform .12s ease, opacity .12s ease;
+}
+
+/* Pressed: sink into the page. Reads as physical, which is the point. */
+.pad.pressed {
+  transform: translateY(6px);
+  box-shadow:
+    0 2px 0 rgba(0, 0, 0, .18),
+    0 4px 12px rgba(0, 0, 0, .18),
+    inset 0 3px 0 rgba(255, 255, 255, .3);
+}
+
+/* `playing` is state (cleared by the source's onended); `pop` is the one-shot
+ * animation, applied separately so rapid taps retrigger it. */
+.pad.playing { filter: brightness(1.08); }
+.pad.pop { animation: pop .32s ease; }
+@keyframes pop {
+  0%   { transform: scale(1); }
+  35%  { transform: scale(1.07) rotate(-1.5deg); }
+  100% { transform: scale(1); }
+}
+
+.pad.wiggle { animation: wiggle .55s ease; }
+@keyframes wiggle {
+  0%, 100% { transform: rotate(0); }
+  25%      { transform: rotate(-4deg) scale(1.04); }
+  75%      { transform: rotate(4deg) scale(1.04); }
+}
+
+.pad.shake { animation: shake .4s ease; }
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20%      { transform: translateX(-9px); }
+  60%      { transform: translateX(9px); }
+}
+
+/* Held long enough to arm, waiting on the microphone. */
+.pad.arming { filter: brightness(1.12); }
+.pad.arming .icon { transform: scale(.9); opacity: .55; }
+
+/* Recording. The mic overlay replaces the character so the state is unmistakable. */
+.pad.recording { filter: brightness(1.15) saturate(1.15); }
+.pad.recording .icon { opacity: 0; transform: scale(.6); }
+
+.mic-overlay {
+  position: absolute;
+  font-size: clamp(56px, 22vmin, 130px);
+  line-height: 1;
+  opacity: 0;
+  transform: scale(.6);
+  pointer-events: none;
+  transition: transform .15s ease, opacity .15s ease;
+}
+.pad.recording .mic-overlay {
+  opacity: 1;
+  transform: scale(1);
+  animation: micPulse .9s ease-in-out infinite;
+}
+@keyframes micPulse {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.12); }
+}
+
+/* Corner badge marking a button as holding the child's own recording. */
+.badge {
+  position: absolute;
+  top: 10px; right: 10px;
+  width: 38px; height: 38px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .92);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  opacity: 0;
+  transform: scale(.5);
+  transition: transform .2s ease, opacity .2s ease;
+  pointer-events: none;
+}
+.pad.custom .badge { opacity: .95; transform: scale(1); }
+.pad.recording .badge { opacity: 0; }
+
+/* Recording progress. Width is driven from JS so it restarts reliably. */
+.recbar {
+  position: absolute;
+  left: 14px; right: 14px; bottom: 14px;
+  height: 10px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, .22);
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity .15s ease;
+  pointer-events: none;
+}
+.pad.recording .recbar { opacity: 1; }
+.recbar i { display: block; height: 100%; width: 0; background: #fff; border-radius: 6px; }
+
+/* Celebration particles on playback. */
+.spark {
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 12px; height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: #fff;
+  pointer-events: none;
+  opacity: 0;
+  animation: spark .7s ease-out var(--delay) forwards;
+}
+@keyframes spark {
+  0%   { opacity: 1; transform: translate(0, 0) scale(1); }
+  100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(.2); }
+}
+
+.fatal { grid-column: 1 / -1; align-self: center; text-align: center; font-size: 18px; padding: 24px; }
+
+/* ─── Grown-up chrome ─── */
+
+#footer { flex-shrink: 0; display: flex; align-items: center; gap: 10px; }
+
+.chip {
+  width: 56px; height: 56px;
+  border: none;
+  border-radius: 18px;
+  background: #ffffffcc;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, .12);
+  font-size: 24px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.chip:active { transform: scale(.94); }
+/* Deliberately understated and pushed to the far corner — useful to a parent,
+ * uninviting to a child. It is gated regardless. */
+.chip-quiet { margin-left: auto; background: #ffffff7a; font-size: 19px; opacity: .75; }
+
+/* ─── Overlays ─── */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(30, 20, 45, .55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  z-index: 10;
+}
+.overlay[hidden] { display: none; }
+
+.sheet {
+  background: #fff;
+  color: #2b2135;
+  border-radius: 22px;
+  padding: 22px;
+  width: 100%;
+  max-width: 340px;
+  max-height: 90dvh;
+  overflow-y: auto;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .3);
+}
+.sheet-wide { max-width: 420px; }
+.sheet.shake { animation: shake .4s ease; }
+
+.sheet h2 { font-size: 20px; margin-bottom: 14px; }
+.sheet h3 { font-size: 15px; margin-bottom: 6px; }
+
+.hint { font-size: 13.5px; line-height: 1.5; color: #574a63; }
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid #ece6f2;
+  font-size: 15px;
+}
+.block { padding: 16px 0; border-bottom: 1px solid #ece6f2; }
+
+#volumeSlider { flex: 1; max-width: 190px; accent-color: #9d4edd; height: 26px; }
+
+.seg { display: flex; gap: 6px; }
+.seg-btn {
+  min-width: 52px; height: 44px;
+  border: 2px solid #ddd2ea;
+  background: #fff;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #2b2135;
+  cursor: pointer;
+}
+.seg-btn.active { background: #9d4edd; border-color: #9d4edd; color: #fff; }
+
+.btn {
+  width: 100%;
+  margin-top: 16px;
+  padding: 14px;
+  border: none;
+  border-radius: 14px;
+  background: #9d4edd;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.btn:disabled { opacity: .45; cursor: default; }
+.btn-quiet { background: #efeaf5; color: #2b2135; }
+.btn-danger { background: #c9184a; }
+
+.rec-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.rec-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 12px;
+  border: 2px solid var(--pad-color);
+  border-radius: 999px;
+  background: #fff;
+  color: #2b2135;
+  font-size: 14px;
+  cursor: pointer;
+}
+.rec-chip .x { color: #c9184a; font-weight: 700; }
+
+/* ─── Parent gate ─── */
+
+.gate-q { font-size: 16px; margin-bottom: 10px; }
+.gate-q strong { font-size: 20px; }
+.gate-answer {
+  height: 48px;
+  border: 2px solid #ddd2ea;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  margin-bottom: 12px;
+}
+.gate-keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.gate-key {
+  height: 52px;
+  border: 2px solid #ddd2ea;
+  border-radius: 12px;
+  background: #fff;
+  font-size: 19px;
+  font-weight: 600;
+  color: #2b2135;
+  cursor: pointer;
+}
+.gate-key:active { background: #f3edfa; }
+
+/* ─── Motion preferences ─── */
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+  /* The recording progress bar is information rather than decoration, so it is
+   * exempt — its transition is set inline with `!important` from app.js, which
+   * outranks this reset. */
+}

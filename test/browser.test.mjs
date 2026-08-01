@@ -1,0 +1,167 @@
+/* Browser tests for Sound Buttons.
+ *
+ * Needs a static server on the port below and a Playwright Chromium:
+ *
+ *     npx http-server -p 8099 -s &
+ *     node test/browser.test.mjs
+ *
+ * Chromium's fake media device supplies microphone audio, so recording is
+ * exercised end to end: capture -> encode -> decode -> IndexedDB -> reload.
+ *
+ * Override the browser location with PLAYWRIGHT_CHROMIUM if it isn't on the
+ * default Playwright path.
+ */
+import { chromium } from 'playwright';
+
+const URL = process.env.TEST_URL || 'http://127.0.0.1:8099/';
+let pass = 0, fail = 0;
+const ok = (name, cond, extra = '') => {
+  if (cond) { pass++; console.log(`  PASS  ${name}`); }
+  else { fail++; console.log(`  FAIL  ${name} ${extra}`); }
+};
+
+const browser = await chromium.launch({
+  executablePath: process.env.PLAYWRIGHT_CHROMIUM || undefined,
+  args: [
+    '--use-fake-device-for-media-stream',
+    '--use-fake-ui-for-media-stream',
+    '--autoplay-policy=no-user-gesture-required',
+    '--no-sandbox',
+  ],
+});
+
+const ctx = await browser.newContext({ permissions: ['microphone'], viewport: { width: 420, height: 800 } });
+const page = await ctx.newPage();
+
+const errors = [];
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+
+await page.goto(URL);
+await page.waitForTimeout(600);
+
+console.log('\n1. Load & built-in sounds');
+ok('no console/page errors', errors.length === 0, errors.join(' | '));
+ok('6 pads rendered', (await page.locator('.pad').count()) === 6);
+ok('all 6 pads have a buffer at load', await page.evaluate(() => engine.buffers.size) === 6);
+ok('audio graph has limiter + master', await page.evaluate(() => !!engine.limiter && !!engine.master));
+const peaks = await page.evaluate(() =>
+  [...engine.buffers.values()].map((b) => {
+    const d = b.getChannelData(0);
+    let m = 0; for (let i = 0; i < d.length; i++) m = Math.max(m, Math.abs(d[i]));
+    return +m.toFixed(3);
+  }));
+ok('every built-in sound is audible & normalized', peaks.every((p) => p > 0.6 && p <= 0.71), JSON.stringify(peaks));
+ok('no NaN in rendered audio', await page.evaluate(() =>
+  [...engine.buffers.values()].every((b) => { const d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) if (!Number.isFinite(d[i])) return false; return true; })));
+
+console.log('\n2. Tap plays (no mode, no setup)');
+const pad0 = page.locator('.pad[data-id="0"]');
+await pad0.click();
+await page.waitForTimeout(120);
+ok('tap starts a source', await page.evaluate(() => engine.sources.size) >= 1);
+ok('pad shows playing state', await pad0.evaluate((el) => el.classList.contains('playing')));
+await page.waitForTimeout(900);
+ok('playing state clears via onended', !(await pad0.evaluate((el) => el.classList.contains('playing'))));
+ok('source map cleaned up', await page.evaluate(() => engine.sources.size) === 0);
+
+console.log('\n3. Hold records, release saves');
+ok('mic is NOT acquired before any recording', await page.evaluate(() => engine.stream === null));
+const box = await pad0.boundingBox();
+await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+await page.mouse.down();
+await page.waitForTimeout(250);
+ok('short hold has not started recording yet', !(await pad0.evaluate((el) => el.classList.contains('recording'))));
+await page.waitForTimeout(600);
+ok('hold past threshold enters recording', await pad0.evaluate((el) => el.classList.contains('recording')));
+ok('engine reports ducked while mic is live', await page.evaluate(() => engine.ducked === true));
+/* The real property under test: if anything *does* play while the mic is live,
+ * it must come out silent. Triggering a source also forces the graph to render,
+ * which is the only way gain.value reflects the automation. */
+ok('output is silenced even if a sound is triggered mid-recording', await page.evaluate(async () => {
+  const src = engine.play(1);
+  await new Promise((r) => setTimeout(r, 200));
+  const g = engine.master.gain.value;
+  if (src) engine.stop(1);
+  return g < 0.05;
+}));
+ok('mic acquired lazily, only now', await page.evaluate(() => engine.stream !== null));
+await page.waitForTimeout(900);
+await page.mouse.up();
+await page.waitForTimeout(1500);
+ok('recording ended', !(await pad0.evaluate((el) => el.classList.contains('recording'))));
+ok('pad marked as custom', await pad0.evaluate((el) => el.classList.contains('custom')));
+ok('volume restored after recording', await page.evaluate(() => engine.master.gain.value > 0.6));
+ok('recorded buffer replaced the built-in', await page.evaluate(() => engine.buffers.get(0).duration > 0.7));
+ok('aria-label reflects the recording',
+  (await pad0.getAttribute('aria-label')).includes('your recording'));
+
+console.log('\n4. Persistence across reload');
+await page.reload();
+await page.waitForTimeout(1200);
+ok('recording restored after reload', await page.locator('.pad[data-id="0"]').evaluate((el) => el.classList.contains('custom')));
+ok('restored buffer is the recording, not the built-in', await page.evaluate(() => engine.buffers.get(0).duration > 0.7));
+ok('other pads still have built-ins', await page.evaluate(() => engine.buffers.size === 6));
+
+console.log('\n5. Tap-vs-hold disambiguation on a recorded pad');
+await page.locator('.pad[data-id="0"]').click();
+await page.waitForTimeout(150);
+ok('quick tap plays rather than re-records',
+  await page.evaluate(() => engine.sources.size >= 1) &&
+  !(await page.locator('.pad[data-id="0"]').evaluate((el) => el.classList.contains('recording'))));
+
+console.log('\n6. Parent gate');
+await page.click('#parentBtn');
+ok('gate opens', await page.locator('#gate').isVisible());
+ok('settings stay hidden behind the gate', !(await page.locator('#parentPanel').isVisible()));
+// Wrong answer
+await page.locator('.gate-key', { hasText: /^1$/ }).click();
+await page.locator('.gate-key', { hasText: /^OK$/ }).click();
+await page.waitForTimeout(100);
+ok('wrong answer is rejected', !(await page.locator('#parentPanel').isVisible()));
+// Correct answer
+const answer = String(await page.evaluate(() => gateAnswer));
+for (const ch of answer) await page.locator('.gate-key', { hasText: new RegExp(`^${ch}$`) }).click();
+await page.locator('.gate-key', { hasText: /^OK$/ }).click();
+await page.waitForTimeout(150);
+ok('correct answer opens settings', await page.locator('#parentPanel').isVisible());
+ok('recording listed for deletion', (await page.locator('.rec-chip').count()) === 1);
+
+console.log('\n7. Restore original sound');
+await page.locator('.rec-chip').first().click();
+await page.waitForTimeout(400);
+ok('recording removed from list', (await page.locator('.rec-chip').count()) === 0);
+ok('pad no longer custom', !(await page.locator('.pad[data-id="0"]').evaluate((el) => el.classList.contains('custom'))));
+ok('built-in sound is back', await page.evaluate(() => Math.abs(engine.buffers.get(0).duration - 0.5) < 0.05));
+await page.reload();
+await page.waitForTimeout(1000);
+ok('deletion persisted across reload', !(await page.locator('.pad[data-id="0"]').evaluate((el) => el.classList.contains('custom'))));
+
+console.log('\n8. Pad count setting');
+await page.click('#parentBtn');
+const a2 = String(await page.evaluate(() => gateAnswer));
+for (const ch of a2) await page.locator('.gate-key', { hasText: new RegExp(`^${ch}$`) }).click();
+await page.locator('.gate-key', { hasText: /^OK$/ }).click();
+await page.waitForTimeout(150);
+await page.click('.seg-btn[data-size="4"]');
+await page.waitForTimeout(300);
+ok('switches to 4 pads', (await page.locator('.pad').count()) === 4);
+await page.reload();
+await page.waitForTimeout(900);
+ok('pad count persisted', (await page.locator('.pad').count()) === 4);
+
+console.log('\n9. Mic released when app is backgrounded');
+await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+  document.dispatchEvent(new Event('visibilitychange')); });
+await page.waitForTimeout(200);
+ok('mic released on hide', await page.evaluate(() => engine.stream === null));
+
+console.log('\n10. No leftover errors');
+ok('still no console/page errors', errors.length === 0, errors.join(' | '));
+
+await page.screenshot({ path: process.env.TEST_SCREENSHOT || 'test-screenshot.png' });
+await browser.close();
+
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

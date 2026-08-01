@@ -3,6 +3,13 @@
 **Scope:** full review of the app as of commit `3feefc8` (572 lines, 8 files).
 **Question asked:** how to tailor this for ages 3–6, and is the code any good?
 
+> **Status:** this analysis has since been acted on. The app was rebuilt as
+> *Sound Buttons* — see `README.md`. Recommendations 1–10 are implemented, and
+> Bugs #1–#6 and #9–#10 are fixed or removed along with the code that carried
+> them (#4, #7, #8 disappeared with the transport). Recommendation 11 and the
+> accessibility items are partly addressed. This document is kept as the
+> rationale for those changes, and describes the *original* app throughout.
+
 ---
 
 ## 0. The headline finding

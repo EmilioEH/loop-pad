@@ -1,0 +1,15 @@
+{
+  "name": "sound-buttons",
+  "version": "1.0.0",
+  "description": "A sound toy for children aged 3-6. Tap to play, hold to record.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "http-server -p 8080 -c-1",
+    "test": "http-server -p 8099 -s -c-1 & SERVER=$!; sleep 1; node test/browser.test.mjs; STATUS=$?; kill $SERVER; exit $STATUS"
+  },
+  "devDependencies": {
+    "http-server": "^14.1.1",
+    "playwright": "^1.56.1"
+  }
+}
