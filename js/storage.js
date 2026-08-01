@@ -75,6 +75,10 @@ const PadStore = {
     return this._tx('readwrite', (store) => store.put(blob, String(padId)));
   },
 
+  getPad(padId) {
+    return this._tx('readonly', (store) => store.get(String(padId)));
+  },
+
   removePad(padId) {
     return this._tx('readwrite', (store) => store.delete(String(padId)));
   },

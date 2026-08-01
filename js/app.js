@@ -352,6 +352,7 @@ function bindChrome() {
   syncSizeButtons();
 
   $('#restoreAllBtn').addEventListener('click', restoreAll);
+  $('#undoBtn').addEventListener('click', undoRestore);
 
   /* Don't hold the microphone while the app is in the background. */
   window.addEventListener('pagehide', () => engine.releaseMic());
@@ -376,7 +377,7 @@ function setPadCount(count) {
   buildPads();
   restoreRecordings();
   syncSizeButtons();
-  renderRecordingList();
+  refreshRecordingsSection();
 }
 
 function syncSizeButtons() {
@@ -430,7 +431,7 @@ function onGateKey(label) {
 function submitGate() {
   if (Number(gateEntry) === gateAnswer) {
     closeOverlay($('#gate'));
-    renderRecordingList();
+    refreshRecordingsSection();
     openOverlay($('#parentPanel'));
   } else {
     gateEntry = '';
@@ -463,33 +464,124 @@ function renderRecordingList() {
   });
 }
 
+/* Deleting a recording is the one irreversible thing a grown-up can do here, so
+ * the deleted blobs are held in memory until the panel closes. */
+let undoState = null;
+
 async function restorePad(id) {
-  engine.stop(id);
-  engine.setBuffer(id, renderSound(engine.ctx, pads[id].def));
-  pads[id].custom = false;
-  updatePadLabel(padEl(id), id, pads[id].def, false);
-  await PadStore.removePad(id);
-  renderRecordingList();
+  const blob = await PadStore.getPad(id);
+  await revertPads([id]);
+  undoState = blob ? [{ id, blob }] : null;
+  refreshRecordingsSection();
 }
 
 async function restoreAll() {
-  engine.stopAll();
-  for (const pad of pads) {
-    engine.setBuffer(pad.id, renderSound(engine.ctx, pad.def));
-    pad.custom = false;
-    updatePadLabel(padEl(pad.id), pad.id, pad.def, false);
+  const saved = await PadStore.loadAll();
+  await revertPads(pads.map((pad) => pad.id));
+  const entries = [...saved].map(([id, blob]) => ({ id, blob }));
+  undoState = entries.length ? entries : null;
+  refreshRecordingsSection();
+}
+
+async function revertPads(ids) {
+  for (const id of ids) {
+    if (!pads[id]) continue;
+    engine.stop(id);
+    engine.setBuffer(id, renderSound(engine.ctx, pads[id].def));
+    pads[id].custom = false;
+    updatePadLabel(padEl(id), id, pads[id].def, false);
+    await PadStore.removePad(id);
   }
-  await PadStore.clearAll();
+}
+
+async function undoRestore() {
+  if (!undoState) return;
+  for (const { id, blob } of undoState) {
+    if (!pads[id]) continue;
+    try {
+      engine.setBuffer(id, await engine.decodeBlob(blob));
+      pads[id].custom = true;
+      updatePadLabel(padEl(id), id, pads[id].def, true);
+      await PadStore.savePad(id, blob);
+    } catch (err) {
+      console.warn('Could not undo that deletion', err);
+    }
+  }
+  undoState = null;
+  refreshRecordingsSection();
+}
+
+function refreshRecordingsSection() {
   renderRecordingList();
+  $('#undoBtn').hidden = !undoState;
+  keepFocusInDialog();
+}
+
+/* Deleting the last recording disables or removes the control that was just
+ * activated, which drops focus to <body> and strands a keyboard user outside
+ * the dialog. Pull focus back in whenever that happens. */
+function keepFocusInDialog() {
+  if (!activeOverlay) return;
+  const active = document.activeElement;
+  if (active && active !== document.body && activeOverlay.contains(active) && !active.disabled) return;
+  focusables(activeOverlay)[0]?.focus();
 }
 
 /* ─── Overlays ─── */
 
+let lastFocused = null;
+let activeOverlay = null;
+
 function openOverlay(el) {
+  lastFocused = document.activeElement;
+  activeOverlay = el;
   el.hidden = false;
-  el.querySelector('button')?.focus();
+  /* Keep the pad grid out of the tab order and away from assistive tech while a
+   * dialog is up — otherwise the gate is trivially tabbed past. */
+  $('#app').inert = true;
+  /* Bound to the document rather than the overlay: focus can legitimately end up
+   * on <body> (see `keepFocusInDialog`), and a listener on the overlay would
+   * never see those key events. */
+  document.addEventListener('keydown', onOverlayKeydown, true);
+  focusables(el)[0]?.focus();
 }
 
 function closeOverlay(el) {
   el.hidden = true;
+  if (activeOverlay === el) {
+    activeOverlay = null;
+    document.removeEventListener('keydown', onOverlayKeydown, true);
+  }
+  if (!$$('.overlay').some((o) => !o.hidden)) $('#app').inert = false;
+  if (el === $('#parentPanel')) undoState = null;
+  lastFocused?.focus?.();
+}
+
+function focusables(root) {
+  return Array.from(
+    root.querySelectorAll('button:not([hidden]):not(:disabled), input, [href], [tabindex]:not([tabindex="-1"])')
+  ).filter((el) => el.offsetParent !== null);
+}
+
+function onOverlayKeydown(e) {
+  const overlay = activeOverlay;
+  if (!overlay) return;
+  if (e.key === 'Escape') {
+    closeOverlay(overlay);
+    return;
+  }
+  if (e.key !== 'Tab') return;
+
+  /* Cycle focus within the dialog. */
+  const items = focusables(overlay);
+  if (!items.length) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (e.shiftKey && document.activeElement === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && document.activeElement === last) {
+    e.preventDefault();
+    first.focus();
+  }
 }

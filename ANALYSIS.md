@@ -6,9 +6,15 @@
 > **Status:** this analysis has since been acted on. The app was rebuilt as
 > *Sound Buttons* — see `README.md`. Recommendations 1–10 are implemented, and
 > Bugs #1–#6 and #9–#10 are fixed or removed along with the code that carried
-> them (#4, #7, #8 disappeared with the transport). Recommendation 11 and the
-> accessibility items are partly addressed. This document is kept as the
-> rationale for those changes, and describes the *original* app throughout.
+> them (#4, #7, #8 disappeared with the transport). The dead code is gone, and
+> the missing infrastructure (README, tests, lint) is in place.
+>
+> Two items are deliberately still open: **Recommendation 11** (session-length
+> design) needs product decisions rather than code, and there is **no CI** — the
+> lint and test commands exist but nothing runs them automatically.
+>
+> This document describes the *original* app throughout, and is kept as the
+> rationale for the changes rather than as a description of the current one.
 
 ---
 

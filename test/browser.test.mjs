@@ -128,17 +128,52 @@ await page.waitForTimeout(150);
 ok('correct answer opens settings', await page.locator('#parentPanel').isVisible());
 ok('recording listed for deletion', (await page.locator('.rec-chip').count()) === 1);
 
-console.log('\n7. Restore original sound');
+console.log('\n7. Dialog accessibility');
+ok('background is inert while a dialog is open', await page.evaluate(() => document.querySelector('#app').inert === true));
+ok('dialog is announced as a modal',
+  (await page.getAttribute('#parentPanel', 'role')) === 'dialog' &&
+  (await page.getAttribute('#parentPanel', 'aria-modal')) === 'true');
+ok('focus starts inside the dialog',
+  await page.evaluate(() => document.querySelector('#parentPanel').contains(document.activeElement)));
+
+console.log('\n8. Undo a deletion');
 await page.locator('.rec-chip').first().click();
-await page.waitForTimeout(400);
+await page.waitForTimeout(500);
 ok('recording removed from list', (await page.locator('.rec-chip').count()) === 0);
 ok('pad no longer custom', !(await page.locator('.pad[data-id="0"]').evaluate((el) => el.classList.contains('custom'))));
 ok('built-in sound is back', await page.evaluate(() => Math.abs(engine.buffers.get(0).duration - 0.5) < 0.05));
+ok('undo is offered', await page.locator('#undoBtn').isVisible());
+await page.click('#undoBtn');
+await page.waitForTimeout(700);
+ok('undo restores the recording', await page.locator('.pad[data-id="0"]').evaluate((el) => el.classList.contains('custom')));
+ok('undo restores the recorded audio', await page.evaluate(() => engine.buffers.get(0).duration > 0.7));
+ok('undo is no longer offered', !(await page.locator('#undoBtn').isVisible()));
+ok('undone recording is back in the list', (await page.locator('.rec-chip').count()) === 1);
+await page.reload();
+await page.waitForTimeout(1200);
+ok('undo persisted across reload', await page.locator('.pad[data-id="0"]').evaluate((el) => el.classList.contains('custom')));
+
+console.log('\n9. Delete for real, and Escape closes the dialog');
+await page.click('#parentBtn');
+const a3 = String(await page.evaluate(() => gateAnswer));
+for (const ch of a3) await page.locator('.gate-key', { hasText: new RegExp(`^${ch}$`) }).click();
+await page.locator('.gate-key', { hasText: /^OK$/ }).click();
+await page.waitForTimeout(200);
+await page.click('#restoreAllBtn');
+await page.waitForTimeout(500);
+ok('restore all clears every recording', (await page.locator('.rec-chip').count()) === 0);
+await page.keyboard.press('Escape');
+await page.waitForTimeout(150);
+ok('Escape closes the dialog', !(await page.locator('#parentPanel').isVisible()));
+ok('background is interactive again', await page.evaluate(() => document.querySelector('#app').inert === false));
+ok('focus returns to the button that opened it',
+  await page.evaluate(() => document.activeElement === document.querySelector('#parentBtn')));
+ok('undo does not survive closing the dialog', await page.evaluate(() => undoState === null));
 await page.reload();
 await page.waitForTimeout(1000);
 ok('deletion persisted across reload', !(await page.locator('.pad[data-id="0"]').evaluate((el) => el.classList.contains('custom'))));
 
-console.log('\n8. Pad count setting');
+console.log('\n10. Pad count setting');
 await page.click('#parentBtn');
 const a2 = String(await page.evaluate(() => gateAnswer));
 for (const ch of a2) await page.locator('.gate-key', { hasText: new RegExp(`^${ch}$`) }).click();
@@ -151,13 +186,13 @@ await page.reload();
 await page.waitForTimeout(900);
 ok('pad count persisted', (await page.locator('.pad').count()) === 4);
 
-console.log('\n9. Mic released when app is backgrounded');
+console.log('\n11. Mic released when app is backgrounded');
 await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true });
   document.dispatchEvent(new Event('visibilitychange')); });
 await page.waitForTimeout(200);
 ok('mic released on hide', await page.evaluate(() => engine.stream === null));
 
-console.log('\n10. No leftover errors');
+console.log('\n12. No leftover errors');
 ok('still no console/page errors', errors.length === 0, errors.join(' | '));
 
 await page.screenshot({ path: process.env.TEST_SCREENSHOT || 'test-screenshot.png' });

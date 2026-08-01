@@ -27,9 +27,9 @@
   </div>
 
   <!-- Parent gate: a simple arithmetic challenge a preschooler can't pass. -->
-  <div id="gate" class="overlay" hidden>
+  <div id="gate" class="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="gateTitle">
     <div class="sheet">
-      <h2>For grown-ups</h2>
+      <h2 id="gateTitle">For grown-ups</h2>
       <p class="gate-q">What is <strong id="gateQuestion"></strong>?</p>
       <div class="gate-answer" id="gateAnswer" aria-live="polite">&nbsp;</div>
       <div id="gateKeys" class="gate-keys"></div>
@@ -38,9 +38,9 @@
   </div>
 
   <!-- Parent settings. Everything a child shouldn't reach lives behind the gate. -->
-  <div id="parentPanel" class="overlay" hidden>
+  <div id="parentPanel" class="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="panelTitle">
     <div class="sheet sheet-wide">
-      <h2>Grown-up settings</h2>
+      <h2 id="panelTitle">Grown-up settings</h2>
 
       <section class="row">
         <label for="volumeSlider">Volume</label>
@@ -60,6 +60,7 @@
         <p class="hint" id="recordingsHint"></p>
         <div id="recordingList" class="rec-list"></div>
         <button class="btn btn-danger" id="restoreAllBtn">Restore all original sounds</button>
+        <button class="btn btn-quiet" id="undoBtn" hidden>↩ Undo</button>
       </section>
 
       <section class="block">

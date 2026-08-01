@@ -59,7 +59,11 @@ those constraints drive most of the decisions:
 ## Grown-up settings
 
 Reachable via ⚙️, behind an arithmetic parent gate: volume, 4 or 6 buttons,
-per-recording and bulk delete, and the privacy summary.
+per-recording and bulk delete, and the privacy summary. Deletions can be undone
+until the panel is closed.
+
+Both sheets are proper modal dialogs: the grid behind them is `inert`, Tab is
+trapped, Escape closes, and focus returns to the button that opened them.
 
 ## Layout
 
@@ -81,14 +85,18 @@ See `js/sounds.js`.
 
 ## Testing
 
-There is a Playwright suite covering the press gesture, recording, persistence,
-the parent gate, and the microphone lifecycle. It needs a static server on port
-8099 and a Chromium build:
+A Playwright suite (52 assertions) covers the press gesture, the record round
+trip through IndexedDB, undo, the parent gate, dialog focus behaviour, and the
+microphone lifecycle.
 
 ```sh
-npx http-server -p 8099 -s &
-node test/browser.test.mjs
+npm install
+npm test      # starts a server on :8099 and runs test/browser.test.mjs
+npm run lint
 ```
+
+`PLAYWRIGHT_CHROMIUM` overrides the browser path if Chromium is not on the
+default Playwright path.
 
 ## Background
 
