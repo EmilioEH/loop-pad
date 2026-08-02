@@ -5,12 +5,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "http-server -p 8080 -c-1",
+    "start": "node serve.mjs 8080",
     "lint": "eslint .",
-    "test": "http-server -p 8099 -s -c-1 & SERVER=$!; sleep 1; node test/browser.test.mjs; STATUS=$?; kill $SERVER; exit $STATUS"
+    "test": "node test/browser.test.mjs"
   },
   "devDependencies": {
-    "http-server": "^14.1.1",
     "playwright": "^1.56.1",
     "eslint": "^10.1.0"
   }

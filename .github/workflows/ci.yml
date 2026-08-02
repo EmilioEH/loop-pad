@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+
+  test:
+    runs-on: ubuntu-latest
+    # Ships with the Playwright browsers preinstalled, which avoids a
+    # `playwright install` step on every run.
+    container:
+      image: mcr.microsoft.com/playwright:v1.56.1-noble
+      options: --user root
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # The suite drives real getUserMedia and MediaRecorder; Chromium's fake
+      # device supplies the audio. Those flags are set in the test itself.
+      - run: npm test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failure-screenshot
+          path: test-screenshot.png
+          if-no-files-found: ignore

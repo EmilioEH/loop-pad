@@ -17,6 +17,10 @@ const SOUND_DEFS = [
   { id: 'duck', icon: '🦆', name: 'Duck',  color: '#fb5607', seconds: 0.45, fill: honk },
 ];
 
+/* Played once when every button holds a recording. Not a pad sound — it is
+ * rendered separately so a filled grid still has something of its own to say. */
+const FANFARE_DEF = { seconds: 1.6, fill: fanfare };
+
 /* ─── Rendering helpers ─── */
 
 function renderSound(ctx, def) {
@@ -129,6 +133,23 @@ function sparkle(d, sr, len) {
       if (t > 0.35) break;
       const tone = Math.sin(2 * Math.PI * freq * t) + 0.3 * Math.sin(4 * Math.PI * freq * t);
       d[i] += tone * Math.exp(-t * 11) * 0.35;
+    }
+  });
+}
+
+/* A rising major arpeggio that lands on an octave — reads as "well done". */
+function fanfare(d, sr, len) {
+  const notes = [523.25, 659.25, 783.99, 1046.5];
+  notes.forEach((freq, n) => {
+    const s0 = Math.floor(n * 0.13 * sr);
+    const last = n === notes.length - 1;
+    for (let i = s0; i < len; i++) {
+      const t = (i - s0) / sr;
+      const tone =
+        Math.sin(2 * Math.PI * freq * t) +
+        0.35 * Math.sin(4 * Math.PI * freq * t) +
+        0.15 * Math.sin(6 * Math.PI * freq * t);
+      d[i] += tone * Math.exp(-t * (last ? 2.6 : 6)) * 0.3;
     }
   });
 }

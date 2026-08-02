@@ -11,13 +11,17 @@ const browser = [
   'MediaRecorder', 'AudioContext', 'webkitAudioContext',
   'SpeechSynthesisUtterance', 'speechSynthesis',
   'caches', 'fetch', 'self', 'clients', 'matchMedia',
+  'MutationObserver', 'PointerEvent', 'AudioBuffer',
 ];
+
+const node = ['process'];
 
 /* Cross-file globals defined by this app's own scripts. */
 const app = [
-  'SamplerEngine', 'PadStore', 'SOUND_DEFS', 'renderSound',
-  /* Referenced from the test suite inside page.evaluate() callbacks. */
-  'engine', 'pads', 'gateAnswer', 'undoState',
+  'SamplerEngine', 'PadStore', 'SOUND_DEFS', 'renderSound', 'FANFARE_DEF',
+  /* Reached from the test suite inside page.evaluate() callbacks. */
+  'engine', 'pads', 'gateAnswer', 'undoState', 'TIMING', 'celebrated',
+  'syncCelebrated', 'maybeCelebrate', 'startIdleHint', 'idleHintTimer', 'idleHintUntil',
 ];
 
 const asReadonly = (names) => Object.fromEntries(names.map((n) => [n, 'readonly']));
@@ -47,11 +51,7 @@ export default [
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',
-      globals: {
-        ...asReadonly(['process']),
-        ...asReadonly(browser),
-        ...asReadonly(app),
-      },
+      globals: { ...asReadonly(node), ...asReadonly(browser), ...asReadonly(app) },
     },
     rules: { 'no-undef': 'error', 'no-unused-vars': ['warn', { args: 'none' }] },
   },

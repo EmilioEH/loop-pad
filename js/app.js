@@ -12,9 +12,18 @@
  * Anything destructive or configurable lives behind a parent gate.
  */
 
-const HOLD_TO_RECORD_MS = 450; // shorter than this is a tap, not a hold
-const MAX_RECORD_MS = 5000;
-const MIN_RECORD_MS = 300; // discard fumbles that would just be a click
+/* Gesture timings, in milliseconds. Grouped in one mutable object rather than
+ * inlined as constants so tests can retune them: assertions like "not recording
+ * yet" are otherwise racing a fixed 450ms deadline against however long a loaded
+ * CI runner takes to answer, which is exactly how a suite becomes flaky. */
+const TIMING = {
+  holdToRecord: 450, // shorter than this is a tap, not a hold
+  maxRecord: 5000,
+  minRecord: 300, // discard fumbles that would just be a click
+  idleHintEvery: 3500,
+  idleHintFor: 20000, // stop hinting after this long; never nag
+};
+
 const DEFAULT_SETTINGS = { padCount: 6, volume: 0.7 };
 
 const engine = new SamplerEngine();
@@ -52,6 +61,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   /* Built-in sounds first so the grid is playable immediately, then swap in any
    * saved recordings as they decode. */
   await restoreRecordings();
+  syncCelebrated();
+  startIdleHint();
 });
 
 function buildPads() {
@@ -129,6 +140,7 @@ async function restoreRecordings() {
 function onPointerDown(e, id) {
   if (press || busy) return;
   e.preventDefault();
+  stopIdleHint(); // the child has found the buttons; stop pointing at them
 
   const el = padEl(id);
   /* Pointer capture keeps the gesture alive if a small finger slides off the
@@ -142,7 +154,7 @@ function onPointerDown(e, id) {
   engine.resume();
   press = { id, el, pointerId: e.pointerId, armed: false, recording: false };
   el.classList.add('pressed');
-  press.holdTimer = setTimeout(() => beginRecording(press), HOLD_TO_RECORD_MS);
+  press.holdTimer = setTimeout(() => beginRecording(press), TIMING.holdToRecord);
 }
 
 function endPress(e) {
@@ -199,7 +211,7 @@ async function beginRecording(current) {
   startRecordBar(current.el);
   announce('Recording');
 
-  current.maxTimer = setTimeout(endPress, MAX_RECORD_MS);
+  current.maxTimer = setTimeout(endPress, TIMING.maxRecord);
 }
 
 async function finishRecording(current) {
@@ -213,7 +225,7 @@ async function finishRecording(current) {
     engine.duck(false);
     engine.scheduleMicRelease();
 
-    if (!blob || held < MIN_RECORD_MS) {
+    if (!blob || held < TIMING.minRecord) {
       /* Too brief to be intentional. Play the existing sound so the press still
        * produces a response rather than silently doing nothing. */
       playPad(current.id);
@@ -228,6 +240,7 @@ async function finishRecording(current) {
 
     announce('Saved your sound');
     playPad(current.id); // immediate payoff: hear it back straight away
+    maybeCelebrate();
   } catch (err) {
     console.warn('Could not save that recording', err);
     engine.duck(false);
@@ -247,7 +260,7 @@ function startRecordBar(el) {
   bar.style.width = '0%';
   /* Force a reflow so the transition starts from zero every time. */
   void bar.offsetWidth;
-  bar.style.setProperty('transition', `width ${MAX_RECORD_MS}ms linear`, 'important');
+  bar.style.setProperty('transition', `width ${TIMING.maxRecord}ms linear`, 'important');
   bar.style.width = '100%';
 }
 
@@ -267,6 +280,73 @@ function playPad(id) {
   el.classList.add('playing');
   flash(el, 'pop');
   burst(el);
+}
+
+/* ─── Idle hint ─── */
+
+/* Pre-readers work out what is interactive from motion, so the buttons wave once
+ * in a while just after launch. It is deliberately visual-only and time-boxed:
+ * a toy aimed at a three-year-old should signal "you can touch me", then stop.
+ * It never makes a sound and never resumes once the child has touched anything. */
+let idleHintTimer = null;
+let idleHintUntil = 0;
+
+function startIdleHint() {
+  if (reduceMotion) return;
+  idleHintUntil = performance.now() + TIMING.idleHintFor;
+  scheduleIdleHint();
+}
+
+function scheduleIdleHint() {
+  clearTimeout(idleHintTimer);
+  idleHintTimer = setTimeout(() => {
+    if (performance.now() > idleHintUntil || !pads.length) return;
+    flash(padEl(pads[Math.floor(Math.random() * pads.length)].id), 'wiggle');
+    scheduleIdleHint();
+  }, TIMING.idleHintEvery);
+}
+
+function stopIdleHint() {
+  clearTimeout(idleHintTimer);
+  idleHintTimer = null;
+  idleHintUntil = 0;
+}
+
+/* ─── Celebration ─── */
+
+let celebrated = false;
+
+function allButtonsFilled() {
+  return pads.length > 0 && pads.every((pad) => pad.custom);
+}
+
+/* Match the flag to reality after a load, a deletion, or an undo, so the
+ * celebration only ever fires on the recording that completes the set. */
+function syncCelebrated() {
+  celebrated = allButtonsFilled();
+}
+
+/* Fires once when the last empty button gets a recording. This is the app's only
+ * sense of an ending, and it exists to give a natural stopping point rather than
+ * to pull anyone back for another round. */
+function maybeCelebrate() {
+  if (!allButtonsFilled()) {
+    celebrated = false;
+    return;
+  }
+  if (celebrated) return;
+  celebrated = true;
+
+  announce('You filled every button!');
+  engine.playOnce(renderSound(engine.ctx, FANFARE_DEF));
+  pads.forEach((pad, i) => {
+    setTimeout(() => {
+      const el = padEl(pad.id);
+      if (!el) return;
+      flash(el, 'pop');
+      burst(el);
+    }, i * 90);
+  });
 }
 
 /* ─── Feedback ─── */
@@ -375,7 +455,10 @@ function setPadCount(count) {
   PadStore.saveSettings(settings);
   engine.stopAll();
   buildPads();
-  restoreRecordings();
+  restoreRecordings().then(() => {
+    syncCelebrated();
+    refreshRecordingsSection();
+  });
   syncSizeButtons();
   refreshRecordingsSection();
 }
@@ -492,6 +575,7 @@ async function revertPads(ids) {
     updatePadLabel(padEl(id), id, pads[id].def, false);
     await PadStore.removePad(id);
   }
+  syncCelebrated();
 }
 
 async function undoRestore() {
@@ -508,6 +592,7 @@ async function undoRestore() {
     }
   }
   undoState = null;
+  syncCelebrated();
   refreshRecordingsSection();
 }
 

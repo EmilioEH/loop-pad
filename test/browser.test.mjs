@@ -1,19 +1,25 @@
 /* Browser tests for Sound Buttons.
  *
- * Needs a static server on the port below and a Playwright Chromium:
- *
- *     npx http-server -p 8099 -s &
  *     node test/browser.test.mjs
+ *
+ * Starts its own static server on a free port, so there is nothing to launch
+ * first and no fixed port to collide with. Set TEST_URL to point at an already
+ * running server instead.
  *
  * Chromium's fake media device supplies microphone audio, so recording is
  * exercised end to end: capture -> encode -> decode -> IndexedDB -> reload.
  *
- * Override the browser location with PLAYWRIGHT_CHROMIUM if it isn't on the
- * default Playwright path.
+ * Override the browser location with PLAYWRIGHT_CHROMIUM if Chromium is not on
+ * the default Playwright path.
  */
 import { chromium } from 'playwright';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { startServer } from '../serve.mjs';
 
-const URL = process.env.TEST_URL || 'http://127.0.0.1:8099/';
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const host = process.env.TEST_URL ? null : await startServer(root);
+const URL = process.env.TEST_URL || `http://127.0.0.1:${host.port}/`;
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
   if (cond) { pass++; console.log(`  PASS  ${name}`); }
@@ -68,12 +74,19 @@ ok('source map cleaned up', await page.evaluate(() => engine.sources.size) === 0
 
 console.log('\n3. Hold records, release saves');
 ok('mic is NOT acquired before any recording', await page.evaluate(() => engine.stream === null));
+/* Stretch the hold threshold well past any plausible round-trip delay, so the
+ * "not yet recording" assertion below isn't racing a slow CI runner. */
+await page.evaluate(() => { TIMING.holdToRecord = 2000; });
 const box = await pad0.boundingBox();
 await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 await page.mouse.down();
-await page.waitForTimeout(250);
+await page.waitForTimeout(400);
 ok('short hold has not started recording yet', !(await pad0.evaluate((el) => el.classList.contains('recording'))));
-await page.waitForTimeout(600);
+/* Poll for the transition rather than sleeping a fixed amount. */
+await pad0.evaluate((el) => new Promise((done) => {
+  const check = () => (el.classList.contains('recording') ? done() : setTimeout(check, 50));
+  check();
+}));
 ok('hold past threshold enters recording', await pad0.evaluate((el) => el.classList.contains('recording')));
 ok('engine reports ducked while mic is live', await page.evaluate(() => engine.ducked === true));
 /* The real property under test: if anything *does* play while the mic is live,
@@ -173,7 +186,81 @@ await page.reload();
 await page.waitForTimeout(1000);
 ok('deletion persisted across reload', !(await page.locator('.pad[data-id="0"]').evaluate((el) => el.classList.contains('custom'))));
 
-console.log('\n10. Pad count setting');
+console.log('\n10. Recording auto-stops at the cap');
+await page.evaluate(() => { TIMING.holdToRecord = 150; TIMING.maxRecord = 1200; });
+const capBox = await page.locator('.pad[data-id="1"]').boundingBox();
+await page.mouse.move(capBox.x + capBox.width / 2, capBox.y + capBox.height / 2);
+await page.mouse.down();
+await page.waitForTimeout(2600); // well past the 1200ms cap, still holding
+ok('recording stops on its own at the cap',
+  !(await page.locator('.pad[data-id="1"]').evaluate((el) => el.classList.contains('recording'))));
+ok('the capped recording was still saved',
+  await page.locator('.pad[data-id="1"]').evaluate((el) => el.classList.contains('custom')));
+await page.mouse.up();
+await page.waitForTimeout(300);
+
+console.log('\n11. Idle hint is time-boxed and silent');
+await page.evaluate(() => { TIMING.idleHintEvery = 60; TIMING.idleHintFor = 400; });
+const hintWiggles = await page.evaluate(async () => {
+  let seen = 0;
+  const grid = document.querySelector('#padGrid');
+  const obs = new MutationObserver((records) => {
+    for (const r of records) if (r.target.classList?.contains('wiggle')) seen++;
+  });
+  obs.observe(grid, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  startIdleHint();
+  await new Promise((r) => setTimeout(r, 900));
+  obs.disconnect();
+  return seen;
+});
+ok('idle hint animates the buttons', hintWiggles > 0, `wiggles=${hintWiggles}`);
+ok('idle hint stops itself after its window', await page.evaluate(async () => {
+  await new Promise((r) => setTimeout(r, 300));
+  return idleHintTimer === null || performance.now() > idleHintUntil;
+}));
+ok('idle hint never plays a sound', await page.evaluate(() => engine.sources.size === 0));
+ok('touching a button cancels the hint', await page.evaluate(async () => {
+  TIMING.idleHintFor = 60000;
+  startIdleHint();
+  document.querySelector('.pad').dispatchEvent(new PointerEvent('pointerdown', { pointerId: 99, bubbles: true }));
+  const stopped = idleHintTimer === null;
+  window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 99 }));
+  document.querySelector('.pad').dispatchEvent(new PointerEvent('pointerup', { pointerId: 99, bubbles: true }));
+  return stopped;
+}));
+
+console.log('\n12. Celebration when every button is filled');
+await page.reload();
+await page.waitForTimeout(1200);
+/* A grid that is already full when it loads must come up "already celebrated",
+ * so re-recording one button later doesn't trigger a spurious fanfare. */
+ok('a grid that loads already full does not arm the celebration',
+  await page.evaluate(() => {
+    pads.forEach((p) => { p.custom = true; });
+    syncCelebrated();
+    return celebrated === true;
+  }));
+const celebration = await page.evaluate(async () => {
+  /* Fill every button but one, then complete the set and watch for the fanfare. */
+  pads.forEach((p) => { p.custom = true; });
+  pads[0].custom = false;
+  celebrated = false;
+  let played = 0;
+  const realPlayOnce = engine.playOnce.bind(engine);
+  engine.playOnce = (buf) => { played++; return realPlayOnce(buf); };
+  pads[0].custom = true;
+  maybeCelebrate();
+  const first = played;
+  maybeCelebrate(); // completing again must not re-fire
+  await new Promise((r) => setTimeout(r, 100));
+  engine.playOnce = realPlayOnce;
+  return { first, after: played, live: document.querySelector('#live').textContent };
+});
+ok('completing the set plays the fanfare once', celebration.first === 1, JSON.stringify(celebration));
+ok('celebration does not repeat', celebration.after === 1);
+ok('completion is announced', /every button/i.test(celebration.live), celebration.live);
+
+console.log('\n13. Pad count setting');
 await page.click('#parentBtn');
 const a2 = String(await page.evaluate(() => gateAnswer));
 for (const ch of a2) await page.locator('.gate-key', { hasText: new RegExp(`^${ch}$`) }).click();
@@ -186,17 +273,18 @@ await page.reload();
 await page.waitForTimeout(900);
 ok('pad count persisted', (await page.locator('.pad').count()) === 4);
 
-console.log('\n11. Mic released when app is backgrounded');
+console.log('\n14. Mic released when app is backgrounded');
 await page.evaluate(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true });
   document.dispatchEvent(new Event('visibilitychange')); });
 await page.waitForTimeout(200);
 ok('mic released on hide', await page.evaluate(() => engine.stream === null));
 
-console.log('\n12. No leftover errors');
+console.log('\n15. No leftover errors');
 ok('still no console/page errors', errors.length === 0, errors.join(' | '));
 
 await page.screenshot({ path: process.env.TEST_SCREENSHOT || 'test-screenshot.png' });
 await browser.close();
+await host?.close();
 
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

@@ -4,11 +4,15 @@ A sound toy for children aged 3–6. Tap a button to hear a sound. Hold a button
 record your own.
 
 It runs entirely in the browser, installs as a PWA, works offline, and has no
-dependencies and no build step. Open `index.html` from any static server.
+runtime dependencies and no build step.
 
 ```sh
-npx http-server -p 8080     # then open http://localhost:8080
+npm start     # http://127.0.0.1:8080
 ```
+
+It needs a server rather than `file://` because browsers block getUserMedia and
+service workers on that scheme. `serve.mjs` is a twenty-line static server using
+only `node:http`, so nothing needs installing to run the app.
 
 ## How it works
 
@@ -39,6 +43,15 @@ those constraints drive most of the decisions:
 - **Buttons fill the screen.** The smallest interactive element in the child UI is
   56px.
 - **Failure-free.** Nothing a child can reach destroys their work.
+- **Built for a short session.** Attention span at this age is a few minutes, so
+  the app is rewarding on the first tap, resumable, and free to walk away from.
+  Filling every button plays a fanfare — the app's one sense of an ending, there
+  to offer a stopping point rather than to extend the session. There is no
+  session timer and no streak.
+- **Signals, doesn't nag.** Buttons wave occasionally for the first 20 seconds
+  after launch, because motion is how pre-readers identify what is interactive.
+  It is visual only, never makes a sound, and stops permanently the moment the
+  child touches anything.
 - **One pointer at a time.** Small children rest a whole hand on the screen;
   concurrent presses are ignored rather than starting two recordings.
 - `prefers-reduced-motion` is respected, with the recording progress bar exempt
@@ -70,11 +83,12 @@ trapped, Escape closes, and focus returns to the button that opened them.
 ```
 index.html            markup and the parent-gate/settings sheets
 css/style.css         all styling
-js/sounds.js          the built-in sounds, synthesized at runtime
+js/sounds.js          the built-in sounds and fanfare, synthesized at runtime
 js/storage.js         IndexedDB persistence + settings
 js/audio-engine.js    playback, limiter, recording, microphone lifecycle
-js/app.js             pad grid, the press gesture, parent gate
+js/app.js             pad grid, the press gesture, parent gate, celebration
 sw.js                 offline caching (relative paths — works from a sub-path)
+serve.mjs             dependency-free static server for dev and tests
 ```
 
 The built-in sounds are generated with maths rather than shipped as audio files,
@@ -85,18 +99,25 @@ See `js/sounds.js`.
 
 ## Testing
 
-A Playwright suite (52 assertions) covers the press gesture, the record round
-trip through IndexedDB, undo, the parent gate, dialog focus behaviour, and the
-microphone lifecycle.
+A Playwright suite (62 assertions) covers the press gesture, the record round
+trip through IndexedDB, undo, the parent gate, dialog focus behaviour, the idle
+hint, the celebration, and the microphone lifecycle. It starts its own server on
+a free port, so there is nothing to launch first.
 
 ```sh
 npm install
-npm test      # starts a server on :8099 and runs test/browser.test.mjs
+npm test
 npm run lint
 ```
 
-`PLAYWRIGHT_CHROMIUM` overrides the browser path if Chromium is not on the
-default Playwright path.
+Both run in CI on every push and pull request.
+
+The gesture timings live in one `TIMING` object rather than inlined constants so
+tests can retune them — assertions like "not recording yet" would otherwise race
+a fixed 450ms deadline against however long a loaded runner takes to answer.
+
+`PLAYWRIGHT_CHROMIUM` overrides the browser path; `TEST_URL` points the suite at
+an already running server instead of starting one.
 
 ## Background
 

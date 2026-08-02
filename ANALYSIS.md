@@ -4,14 +4,24 @@
 **Question asked:** how to tailor this for ages 3–6, and is the code any good?
 
 > **Status:** this analysis has since been acted on. The app was rebuilt as
-> *Sound Buttons* — see `README.md`. Recommendations 1–10 are implemented, and
-> Bugs #1–#6 and #9–#10 are fixed or removed along with the code that carried
-> them (#4, #7, #8 disappeared with the transport). The dead code is gone, and
-> the missing infrastructure (README, tests, lint) is in place.
+> *Sound Buttons* — see `README.md`.
 >
-> Two items are deliberately still open: **Recommendation 11** (session-length
-> design) needs product decisions rather than code, and there is **no CI** — the
-> lint and test commands exist but nothing runs them automatically.
+> Recommendations 1–10 are implemented. Bugs #1–#6 and #9–#10 are fixed, and
+> #4, #7 and #8 were removed along with the transport that carried them. The
+> dead code is gone, and the missing infrastructure — README, tests, lint, CI —
+> is in place.
+>
+> **Recommendation 11** is now mostly covered, but by design rather than by a
+> timer: the app is rewarding within one tap, resumable through persistence, and
+> costs nothing to walk away from, and completing the set gives a natural
+> stopping point. A parental session limit was considered and deliberately not
+> built — it decides whether this is a toy or a parenting tool, which is a
+> product call rather than an engineering one.
+>
+> Two known limits: the character animation is a hop, because emoji cannot do
+> the mouth-and-eyes movement that Recommendation 9 describes without custom
+> artwork; and the accessibility work has been verified with automated tests but
+> not against a real screen reader.
 >
 > This document describes the *original* app throughout, and is kept as the
 > rationale for the changes rather than as a description of the current one.

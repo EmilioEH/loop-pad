@@ -125,6 +125,17 @@ class SamplerEngine {
     return src;
   }
 
+  /* Fire-and-forget playback for a buffer that isn't bound to a pad. Still goes
+   * through the master gain, so it obeys the volume setting and the limiter. */
+  playOnce(buffer) {
+    if (!buffer || !this.ctx) return null;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.connect(this.master);
+    src.start();
+    return src;
+  }
+
   /* Cleanup is left to `onended`, which fires for explicit stops too. Keeping a
    * single teardown path means the UI can't be left showing a pad as playing. */
   stop(padId) {

@@ -107,6 +107,17 @@ body {
   100% { transform: scale(1); }
 }
 
+/* The character reacts too, not just the button under it. Emoji are static
+ * glyphs, so this is a hop rather than the mouth-and-eyes animation real
+ * artwork would allow — but it is enough to read as the character responding. */
+.pad.pop .icon { animation: hop .38s ease; }
+@keyframes hop {
+  0%   { transform: translateY(0) scale(1) rotate(0); }
+  30%  { transform: translateY(-11%) scale(1.13) rotate(-6deg); }
+  60%  { transform: translateY(2%) scale(.97) rotate(4deg); }
+  100% { transform: translateY(0) scale(1) rotate(0); }
+}
+
 .pad.wiggle { animation: wiggle .55s ease; }
 @keyframes wiggle {
   0%, 100% { transform: rotate(0); }
