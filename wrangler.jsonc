@@ -1,0 +1,17 @@
+{
+  // Loop Pad is a fully static PWA, so this is an assets-only Worker:
+  // there is no `main` entry point, Cloudflare just serves ./public.
+  //
+  // The site lives in public/ rather than the repo root so that repo
+  // metadata (.git, config files) can never be published as an asset.
+  "name": "loop-pad",
+  "compatibility_date": "2025-09-01",
+  "assets": {
+    "directory": "./public",
+    // Serves index.html for "/"; anything genuinely missing 404s instead of
+    // returning HTML, so the service worker can't cache index.html under an
+    // asset URL and permanently shadow a real file.
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  }
+}
