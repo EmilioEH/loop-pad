@@ -1,9 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <rect width="100" height="100" rx="20" fill="#0f0f1a"/>
-  <circle cx="50" cy="40" r="22" fill="none" stroke="#e63946" stroke-width="4"/>
-  <polygon points="44,30 44,50 60,40" fill="#e63946"/>
-  <rect x="30" y="70" width="8" height="16" rx="2" fill="#00b4d8"/>
-  <rect x="42" y="64" width="8" height="22" rx="2" fill="#00b4d8"/>
-  <rect x="54" y="68" width="8" height="18" rx="2" fill="#00b4d8"/>
-  <rect x="66" y="72" width="8" height="14" rx="2" fill="#00b4d8"/>
+  <!-- Full-bleed background: maskable icons are cropped to the platform's shape. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff6e5"/>
+      <stop offset="0.55" stop-color="#ffe9f2"/>
+      <stop offset="1" stop-color="#e8f4ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="100" height="100" fill="url(#bg)"/>
+  <!-- Four buttons, kept inside the maskable safe zone (the centre 80% circle). -->
+  <g>
+    <rect x="26" y="26" width="21" height="21" rx="6" fill="#ef476f"/>
+    <rect x="53" y="26" width="21" height="21" rx="6" fill="#06d6a0"/>
+    <rect x="26" y="53" width="21" height="21" rx="6" fill="#118ab2"/>
+    <rect x="53" y="53" width="21" height="21" rx="6" fill="#ffb703"/>
+  </g>
 </svg>

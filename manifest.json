@@ -1,13 +1,14 @@
 {
-  "name": "Loop Pad",
-  "short_name": "LoopPad",
-  "description": "Record, play, and loop audio samples",
-  "start_url": "/",
-  "scope": "/",
+  "name": "Sound Buttons",
+  "short_name": "Sounds",
+  "description": "Tap to play, hold to record. A sound toy for ages 3-6.",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
-  "background_color": "#0f0f1a",
-  "theme_color": "#0f0f1a",
+  "background_color": "#fff6e5",
+  "theme_color": "#fff6e5",
   "orientation": "portrait",
+  "categories": ["education", "kids", "music"],
   "icons": [
     {
       "src": "icons/icon.svg",
