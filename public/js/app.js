@@ -10,6 +10,7 @@ const state = {
   selectedPad: null,
   recStart: 0,
   recTimer: null,
+  recBusy: false,
 };
 
 const engine = new SamplerEngine();
@@ -22,19 +23,44 @@ const $$ = (s) => document.querySelectorAll(s);
 let initError = null;
 
 /* ─── INIT ─── */
-document.addEventListener('DOMContentLoaded', async () => {
-  try {
-    await engine.init();
-    $('#app').classList.add('ready');
-  } catch (e) {
-    initError = e;
-    $('#helpBar').textContent = '⚠️ Microphone access required — tap ▶ to retry';
-  }
-
+document.addEventListener('DOMContentLoaded', () => {
   buildGrid();
   bindTransport();
   $('#helpBar').textContent = 'Tap ● to record, then tap a pad to capture sound';
+  if (!audioReady()) {
+    $('#helpBar').textContent = '⚠️ Audio isn’t available in this browser';
+  }
 });
+
+// Mobile browsers only let audio start from a real gesture, and touch
+// pointerdown doesn't count as one, so also resume on the gestures that do,
+// and when coming back to the app.
+['pointerup', 'touchend', 'keydown'].forEach((type) => {
+  document.addEventListener(type, () => { if (engine.ctx) engine.ensure(); }, { passive: true });
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && engine.ctx) engine.ensure();
+});
+
+// Creates the AudioContext (retrying if it failed before) and resumes it.
+function audioReady() {
+  if (initError || !engine.ctx) {
+    try {
+      engine.init();
+      initError = null;
+      $('#app').classList.add('ready');
+    } catch (e) {
+      initError = e;
+      return false;
+    }
+  }
+  engine.ensure();
+  return true;
+}
+
+function setHelp(text) {
+  $('#helpBar').textContent = text;
+}
 
 /* ─── BUILD PAD GRID ─── */
 function buildGrid() {
@@ -54,14 +80,19 @@ function getPad(id) {
   return $(`.pad[data-id="${id}"]`);
 }
 
+// Draw a pad's idle look from what the engine actually holds.
+function renderPad(id) {
+  const el = getPad(id);
+  const has = engine.hasPad(id);
+  el.className = has ? 'pad recorded' : 'pad empty';
+  el.style.background = has ? PAD_COLORS[id] : '';
+  el.querySelector('.label').textContent = `${+id + 1}`;
+  el.querySelector('.dur').textContent = has ? engine.getDuration(id).toFixed(1) + 's' : '';
+}
+
 /* ─── PAD INTERACTION ─── */
 function onPadDown(id) {
-  if (initError) {
-    engine.init().then(() => { initError = null; $('#app').classList.add('ready'); }).catch(() => {});
-    return;
-  }
-
-  engine.ensure();
+  if (!audioReady()) return;
 
   if (state.recording) {
     handleRecordTap(id);
@@ -71,28 +102,33 @@ function onPadDown(id) {
 }
 
 function handleRecordTap(id) {
+  if (state.recBusy) return;
   if (engine.isRecording()) {
     const currentPad = engine.recordingPad();
-    if (currentPad === id) {
-      stopPadRecording(id);
-    } else {
-      stopPadRecording(currentPad).then(() => startPadRecording(id));
-    }
+    stopPadRecording(currentPad);
+    // Start the next take right away instead of after the last one decodes,
+    // so the start of the new take isn't cut off.
+    if (currentPad !== id) startPadRecording(id);
   } else {
     startPadRecording(id);
   }
 }
 
 function startPadRecording(id) {
-  engine.startRecording(id);
+  // Don't let the pad's old sound keep looping into the new take.
+  engine.stopPad(id);
+  try {
+    engine.startRecording(id);
+  } catch {
+    renderPad(id);
+    setHelp('⚠️ Microphone unavailable — tap ● twice to reconnect');
+    return;
+  }
   const el = getPad(id);
   el.className = 'pad recording';
   el.querySelector('.label').textContent = '● REC';
+  el.querySelector('.dur').textContent = '';
   state.recStart = Date.now();
-
-  if (transport.isPlaying) {
-    // quantize recording start to next beat
-  }
 
   clearInterval(state.recTimer);
   state.recTimer = setInterval(() => {
@@ -103,19 +139,11 @@ function startPadRecording(id) {
 
 function stopPadRecording(id) {
   clearInterval(state.recTimer);
-  return engine.stopRecording().then((result) => {
-    const el = getPad(id);
-    if (result) {
-      el.className = 'pad recorded';
-      el.querySelector('.label').textContent = `${+id + 1}`;
-      el.querySelector('.dur').textContent = result.duration.toFixed(1) + 's';
-      el.style.background = PAD_COLORS[id];
-    } else {
-      el.className = 'pad empty';
-      el.querySelector('.label').textContent = `${+id + 1}`;
-      el.querySelector('.dur').textContent = '';
-    }
-    if (state.recording) $('#helpBar').textContent = 'Tap another pad to record, or ● to stop';
+  state.recTimer = null;
+  return engine.stopRecording().then(() => {
+    // If this pad is being recorded again already, leave its REC look alone.
+    if (engine.recordingPad() !== id) renderPad(id);
+    if (state.recording) setHelp('Tap another pad to record, or ● to stop');
   });
 }
 
@@ -130,28 +158,32 @@ function handlePlayTap(id) {
   }
 
   const loop = transport.isPlaying && state.loop;
-  engine.playPad(id, loop);
+  playPadWithUI(id, loop);
+}
+
+// Start a pad and reset its look when that particular playback ends (or is
+// stopped), rather than on a timer that could fire for a different playback.
+function playPadWithUI(id, loop, when = 0) {
+  const src = engine.playPad(id, loop, when);
+  if (!src) return;
+  const el = getPad(id);
   el.classList.add('playing');
-  if (!loop) {
-    el.querySelector('.dur').textContent = '▶';
-    setTimeout(() => {
-      el.querySelector('.dur').textContent = engine.getDuration(id).toFixed(1) + 's';
-      el.classList.remove('playing');
-    }, engine.getDuration(id) * 1000);
-  }
+  if (!loop) el.querySelector('.dur').textContent = '▶';
+  src.addEventListener('ended', () => {
+    // Replaced by a newer playback, cleared, or being re-recorded: not ours to reset.
+    if (engine.activeSources[id] || !engine.hasPad(id) || engine.recordingPad() === id) return;
+    el.classList.remove('playing');
+    el.querySelector('.dur').textContent = engine.getDuration(id).toFixed(1) + 's';
+  });
 }
 
 /* ─── TRANSPORT ─── */
 function bindTransport() {
   $('#playBtn').addEventListener('click', () => {
-    engine.ensure();
-    if (initError) {
-      engine.init().then(() => { initError = null; $('#app').classList.add('ready'); }).catch(() => {});
-      return;
-    }
+    if (!audioReady()) return;
     if (transport.isPlaying) {
       transport.stop();
-      if (!state.recording) stopAllLoops();
+      stopAllLoops();
     } else {
       transport.play();
       startAllLoops();
@@ -176,36 +208,42 @@ function bindTransport() {
     }
   };
 
-  $('#recBtn').addEventListener('click', () => {
-    engine.ensure();
-    if (initError) {
-      engine.init().then(() => { initError = null; $('#app').classList.add('ready'); }).catch(() => {});
-      return;
-    }
-
-    state.recording = recorder.toggle();
-    $('#recBtn').classList.toggle('active', state.recording);
-    $('#app').classList.toggle('recording', state.recording);
-
-    if (state.recording) {
-      $('#helpBar').textContent = 'Tap a pad to record sound';
-    } else {
-      if (engine.isRecording()) {
-        stopPadRecording(engine.recordingPad());
+  $('#recBtn').addEventListener('click', async () => {
+    if (!audioReady() || state.recBusy) return;
+    state.recBusy = true;
+    try {
+      if (!state.recording) {
+        setHelp('Opening microphone…');
+        try {
+          await engine.openMic();
+        } catch {
+          setHelp('⚠️ Microphone access required — tap ● to retry');
+          return;
+        }
+        setRecordMode(true);
+        setHelp('Tap a pad to record sound');
+      } else {
+        setRecordMode(false);
+        setHelp('Tap pads to play ● to record new sounds');
+        if (engine.isRecording()) await stopPadRecording(engine.recordingPad());
+        // Release the mic so the phone stops showing it in use and playback
+        // goes back to normal media audio.
+        engine.closeMic();
       }
-      $('#helpBar').textContent = 'Tap pads to play ● to record new sounds';
+    } finally {
+      state.recBusy = false;
     }
   });
 
   $('#clrBtn').addEventListener('click', () => {
+    if (engine.isRecording()) {
+      clearInterval(state.recTimer);
+      state.recTimer = null;
+      engine.stopRecording(true);
+    }
     engine.clearAll();
-    $$('.pad').forEach(el => {
-      el.className = 'pad empty';
-      el.style.background = '';
-      el.querySelector('.label').textContent = el.dataset.id * 1 + 1;
-      el.querySelector('.dur').textContent = '';
-      el.classList.remove('playing');
-    });
+    $$('.pad').forEach(el => renderPad(+el.dataset.id));
+    if (state.recording) setHelp('Tap a pad to record sound');
   });
 
   $('#loopToggle').addEventListener('change', (e) => {
@@ -222,11 +260,19 @@ function bindTransport() {
   });
 }
 
+function setRecordMode(on) {
+  state.recording = on;
+  recorder.active = on;
+  $('#recBtn').classList.toggle('active', on);
+  $('#app').classList.toggle('recording', on);
+}
+
 function startAllLoops() {
+  // One shared start time a moment ahead, so every loop starts on the same sample.
+  const when = engine.ctx.currentTime + 0.05;
   for (let i = 0; i < 9; i++) {
     if (engine.hasPad(i) && engine.recordingPad() !== i) {
-      engine.playPad(i, state.loop);
-      getPad(i)?.classList.add('playing');
+      playPadWithUI(i, state.loop, when);
     }
   }
 }
